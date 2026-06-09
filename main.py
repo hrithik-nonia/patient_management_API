@@ -1,4 +1,4 @@
-from fastapi import FastAPI, Path, Query, HTTPException
+from fastapi import FastAPI, Path, Query, HTTPException, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, computed_field
 from typing import Annotated, Literal, Optional
@@ -120,7 +120,8 @@ class Patient(BaseModel):
     @computed_field
     @property
     def bmi(self) -> float:
-        bmi = round(self.weight / (self.height**2), 2)
+        height_in_meters = self.height * 0.3048  # feet → meters
+        bmi = round(self.weight / (height_in_meters**2), 2)
         return bmi
 
     @computed_field
@@ -218,7 +219,7 @@ class PatientUpdate(BaseModel):
 
 
 # Update method -> PUT / PATCH
-@app.put("/update/{patient_id}")
+@app.put("/update/{patient_id}", status_code=200)
 def update_patient(patient_id: str, patient_update: PatientUpdate):
     # load existing data
     data = load_data()
@@ -240,16 +241,39 @@ def update_patient(patient_id: str, patient_update: PatientUpdate):
         ) in updated_patient_info.items():  # type() key value ko tuple me deta hai
             existing_patient_info[key] = value
 
-            # patient ka updated data dict ko hm pydantic object me convert karenge -> updated data se pydantic model me bmi aur verdict calculate hoga -> ab sab updated vale mil giya including bmi and verdict ab ise phir se dict me convert karenge aur database ma save kardenga
-            existing_patient_info["id"] = (
-                patient_id  # Patient pydantic model ke require field me id hai isliya id diya
-            )
-            patient_pydantic_obj = Patient(
-                **existing_patient_info
-            )  # convert pydantic obj
+    # patient ka updated data dict ko hm pydantic object me convert karenge -> updated data se pydantic model me bmi aur verdict calculate hoga -> ab sab updated vale mil giya including bmi and verdict ab ise phir se dict me convert karenge aur database ma save kardenga
+    existing_patient_info["id"] = (
+        patient_id  # Patient pydantic model ke require field me id hai isliya id diya
+    )
+    patient_pydantic_obj = Patient(**existing_patient_info)  # convert pydantic obj
 
-            existing_patient_info = patient_pydantic_obj.model_dump(
-                exclude="id"
-            )  # pydantic obj ko dict me convert kiya , id hataya q ki id DB me hai
+    existing_patient_info = patient_pydantic_obj.model_dump(
+        exclude=["id"]
+    )  # pydantic obj ko dict me convert kiya , id hataya q ki id DB me hai
 
-    data[patient_id] = existing_patient_info  # save updated patient data in DB
+    data[patient_id] = existing_patient_info  # updated patient data
+
+    # save patient data
+    save_data(data)
+
+    # successfull hone per response send kiya
+
+    return {"message": "Patient updated successfully"}
+
+
+# delete method -> DELETE
+@app.delete("/delete/{patient_id}")
+def delete_patient(patient_id: str):
+
+    # load data first
+    data = load_data()
+
+    # check patient id existe karta hai ya nahi
+    if patient_id not in data:
+        raise HTTPException(status_code=404, detail="patient not found")
+
+    del data[patient_id]  # delete patient kiya provided id ke help se
+
+    save_data(data)  # data save kiya DB me
+
+    return JSONResponse(status_code=200, content={"message": "patient deleted"})

@@ -1,0 +1,15 @@
+# Virtual Environment
+myenv/
+venv/
+env/
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+
+# Database file (sensitive data)
+patients.json
+
+# VS Code settings
+.vscode/
